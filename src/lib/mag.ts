@@ -50,6 +50,7 @@ export type Picture = {
   width: number;
   height: number;
   id: string;
+  cover?: boolean;
 };
 
 export type PhoneViewport = {
@@ -90,8 +91,8 @@ export type MagWidget = {
 
 export const DESKTOP_WIDTH = 1024;
 export const PHONE_WIDTH = 320;
-export const DESKTOP_PAGE_HEIGHTS = [2777, 1388] as const;
-export const PHONE_PAGE_HEIGHTS = [4302, 2026] as const;
+export const DESKTOP_PAGE_HEIGHTS = [2756, 1310] as const;
+export const PHONE_PAGE_HEIGHTS = [4302, 1896] as const;
 export const PHONE_BREAKPOINT = 768;
 
 export function pictureSrc(lambdaUrl: string) {

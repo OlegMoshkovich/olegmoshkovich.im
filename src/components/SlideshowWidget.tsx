@@ -24,6 +24,9 @@ function SlideImage({
   alt: string;
   fill?: boolean;
 }) {
+  const cover = fill || Boolean(picture.cover);
+  const className = cover ? "is-fill" : undefined;
+
   return (
     // eslint-disable-next-line @next/next/no-img-element
     <img
@@ -32,7 +35,7 @@ function SlideImage({
       width={picture.width}
       height={picture.height}
       draggable={false}
-      className={fill ? "is-fill" : undefined}
+      className={className || undefined}
     />
   );
 }
