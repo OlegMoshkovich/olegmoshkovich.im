@@ -83,6 +83,7 @@ export type MagWidget = {
   styles?: TextStyle[];
   entityMap?: EntityMap;
   pictures?: Picture[];
+  background?: string;
   theme_data?: {
     fill?: boolean;
   };

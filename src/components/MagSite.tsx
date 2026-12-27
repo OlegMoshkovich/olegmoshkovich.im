@@ -201,6 +201,7 @@ function PageCanvas({
                 pictures={widget.pictures ?? []}
                 label="Project image"
                 fill={Boolean(widget.theme_data?.fill)}
+                background={widget.background}
               />
             ) : null}
           </div>

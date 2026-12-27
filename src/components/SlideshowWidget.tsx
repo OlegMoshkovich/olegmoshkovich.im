@@ -12,8 +12,11 @@ import { createPortal } from "react-dom";
 import type { Picture } from "@/lib/mag";
 import { pictureSrc } from "@/lib/mag";
 
-const SWIPE_MIN_PX = 40;
-const AXIS_LOCK_PX = 8;
+const AXIS_LOCK_PX = 6;
+const SWIPE_MIN_PX = 22;
+const FLICK_MIN_PX = 10;
+const FLICK_MIN_SPEED = 0.22; // design px per ms
+const SAMPLE_WINDOW_MS = 100;
 
 function SlideImage({
   picture,
@@ -35,6 +38,7 @@ function SlideImage({
       width={picture.width}
       height={picture.height}
       draggable={false}
+      decoding="async"
       className={className || undefined}
     />
   );
@@ -53,16 +57,19 @@ type SwipeState = {
   axis: "undecided" | "horizontal" | "vertical";
   scale: number;
   width: number;
+  samples: { x: number; t: number }[];
 };
 
 export function SlideshowWidget({
   pictures,
   label,
   fill = false,
+  background,
 }: {
   pictures: Picture[];
   label: string;
   fill?: boolean;
+  background?: string;
 }) {
   const slides = useMemo(
     () => [...pictures].sort((a, b) => a.num - b.num),
@@ -70,11 +77,9 @@ export function SlideshowWidget({
   );
   const [index, setIndex] = useState(0);
   const [fullscreen, setFullscreen] = useState(false);
-  const [dragX, setDragX] = useState(0);
-  const [dragging, setDragging] = useState(false);
   const swipe = useRef<SwipeState | null>(null);
-  const frameRef = useRef<HTMLDivElement>(null);
-  const overlayRef = useRef<HTMLDivElement>(null);
+  const frameStageRef = useRef<HTMLDivElement>(null);
+  const overlayStageRef = useRef<HTMLDivElement>(null);
 
   const go = useCallback(
     (delta: number) => {
@@ -83,11 +88,26 @@ export function SlideshowWidget({
     [slides.length],
   );
 
-  const resetDrag = useCallback(() => {
-    swipe.current = null;
-    setDragging(false);
-    setDragX(0);
+  const setStageX = useCallback((x: number, animate = false) => {
+    for (const node of [frameStageRef.current, overlayStageRef.current]) {
+      if (!node) continue;
+      node.style.transition = animate ? "transform 140ms ease-out" : "none";
+      node.style.transform = x ? `translate3d(${x}px, 0, 0)` : "";
+    }
   }, []);
+
+  // Keep the next and previous photos decoded so swiping never waits on a
+  // multi-megabyte image fetch or decode.
+  useEffect(() => {
+    if (typeof window === "undefined" || slides.length < 2) return;
+    for (const delta of [-1, 1]) {
+      const picture = slides[(index + delta + slides.length) % slides.length];
+      const image = new window.Image();
+      image.decoding = "async";
+      image.src = pictureSrc(picture.lambdaUrl);
+      void image.decode?.().catch(() => {});
+    }
+  }, [index, slides]);
 
   useEffect(() => {
     if (!fullscreen) return;
@@ -100,23 +120,6 @@ export function SlideshowWidget({
     return () => window.removeEventListener("keydown", onKey);
   }, [fullscreen, go]);
 
-  useEffect(() => {
-    const preventScroll = (event: TouchEvent) => {
-      if (swipe.current?.axis === "horizontal") event.preventDefault();
-    };
-    const nodes = [frameRef.current, overlayRef.current].filter(
-      (node): node is HTMLDivElement => Boolean(node),
-    );
-    for (const node of nodes) {
-      node.addEventListener("touchmove", preventScroll, { passive: false });
-    }
-    return () => {
-      for (const node of nodes) {
-        node.removeEventListener("touchmove", preventScroll);
-      }
-    };
-  }, [fullscreen]);
-
   const onPointerDown = (event: ReactPointerEvent<HTMLElement>) => {
     if (slides.length < 2) return;
     if (event.pointerType === "mouse" && event.button !== 0) return;
@@ -125,6 +128,7 @@ export function SlideshowWidget({
     }
 
     const target = event.currentTarget;
+    setStageX(0);
     swipe.current = {
       pointerId: event.pointerId,
       startX: event.clientX,
@@ -132,8 +136,13 @@ export function SlideshowWidget({
       axis: "undecided",
       scale: elementScale(target),
       width: target.offsetWidth,
+      samples: [{ x: 0, t: event.timeStamp }],
     };
-    target.setPointerCapture(event.pointerId);
+    try {
+      target.setPointerCapture(event.pointerId);
+    } catch {
+      // Pointer capture is unavailable for synthetic events on some engines.
+    }
   };
 
   const onPointerMove = (event: ReactPointerEvent<HTMLElement>) => {
@@ -146,33 +155,65 @@ export function SlideshowWidget({
     if (state.axis === "undecided") {
       if (Math.abs(dx) < AXIS_LOCK_PX && Math.abs(dy) < AXIS_LOCK_PX) return;
       state.axis = Math.abs(dx) > Math.abs(dy) ? "horizontal" : "vertical";
-      if (state.axis === "horizontal") setDragging(true);
+      if (state.axis !== "horizontal") return;
     }
 
     if (state.axis !== "horizontal") return;
 
-    const max = Math.max(state.width * 0.55, SWIPE_MIN_PX);
-    setDragX(Math.max(-max, Math.min(max, dx)));
+    state.samples.push({ x: dx, t: event.timeStamp });
+    const cutoff = event.timeStamp - SAMPLE_WINDOW_MS;
+    while (state.samples.length > 2 && state.samples[1].t < cutoff) {
+      state.samples.shift();
+    }
+
+    const max = Math.max(state.width * 0.45, SWIPE_MIN_PX * 2);
+    setStageX(Math.max(-max, Math.min(max, dx)));
   };
 
   const finishSwipe = (event: ReactPointerEvent<HTMLElement>) => {
     const state = swipe.current;
     if (!state || state.pointerId !== event.pointerId) {
-      resetDrag();
+      setStageX(0, true);
       return;
     }
 
     const dx = (event.clientX - state.startX) / state.scale;
     const dy = (event.clientY - state.startY) / state.scale;
-    const threshold = Math.min(SWIPE_MIN_PX, Math.max(24, state.width * 0.16));
+    swipe.current = null;
+
+    // A light tap on the left/right side advances on touch devices, so a short
+    // flick or tap is enough instead of a full drag.
+    if (
+      state.axis === "undecided" &&
+      event.pointerType === "touch" &&
+      Math.abs(dx) < AXIS_LOCK_PX &&
+      Math.abs(dy) < AXIS_LOCK_PX
+    ) {
+      const rect = event.currentTarget.getBoundingClientRect();
+      go(event.clientX - rect.left >= rect.width / 2 ? 1 : -1);
+      setStageX(0);
+      return;
+    }
+
+    const recent = state.samples.filter(
+      (sample) => event.timeStamp - sample.t <= SAMPLE_WINDOW_MS,
+    );
+    const first = recent[0] ?? state.samples[0];
+    const elapsed = Math.max(event.timeStamp - first.t, 1);
+    const vx = (dx - first.x) / elapsed;
+    const distanceThreshold = Math.min(
+      SWIPE_MIN_PX,
+      Math.max(14, state.width * 0.07),
+    );
     const committed =
       state.axis === "horizontal" &&
-      Math.abs(dx) >= threshold &&
-      Math.abs(dx) > Math.abs(dy);
+      Math.abs(dx) > Math.abs(dy) &&
+      (Math.abs(dx) >= distanceThreshold ||
+        (Math.abs(dx) >= FLICK_MIN_PX &&
+          Math.abs(vx) >= FLICK_MIN_SPEED &&
+          Math.sign(vx) === Math.sign(dx)));
 
-    swipe.current = null;
-    setDragging(false);
-    setDragX(0);
+    setStageX(0, !committed);
     if (committed) go(dx < 0 ? 1 : -1);
   };
 
@@ -186,19 +227,15 @@ export function SlideshowWidget({
   const current = slides[index];
   if (!current) return null;
 
-  const imageStyle = {
-    transform: dragX ? `translate3d(${dragX}px, 0, 0)` : undefined,
-    transition: dragging ? "none" : "transform 180ms ease",
-  };
-
   const frame = (
     <div
-      ref={frameRef}
-      className={dragging ? "slideshow is-swiping" : "slideshow"}
+      className="slideshow"
+      style={background ? { background } : undefined}
       {...swipeHandlers}
     >
-      <div className="slideshow-image" style={imageStyle}>
+      <div className="slideshow-image" ref={frameStageRef}>
         <SlideImage
+          key={index}
           picture={current}
           alt={`${label} ${index + 1}`}
           fill={fill}
@@ -221,7 +258,10 @@ export function SlideshowWidget({
         <button
           type="button"
           aria-label="Previous slide"
-          onClick={() => go(-1)}
+          onClick={() => {
+            setStageX(0);
+            go(-1);
+          }}
         >
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img
@@ -229,7 +269,14 @@ export function SlideshowWidget({
             alt=""
           />
         </button>
-        <button type="button" aria-label="Next slide" onClick={() => go(1)}>
+        <button
+          type="button"
+          aria-label="Next slide"
+          onClick={() => {
+            setStageX(0);
+            go(1);
+          }}
+        >
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img
             src="/ui/RasterizedImage-4762db58-0d86-41df-b95e-ac763488d89a.png"
@@ -244,10 +291,7 @@ export function SlideshowWidget({
     fullscreen && typeof document !== "undefined"
       ? createPortal(
           <div
-            ref={overlayRef}
-            className={
-              dragging ? "slideshow-overlay is-swiping" : "slideshow-overlay"
-            }
+            className="slideshow-overlay"
             role="dialog"
             aria-modal="true"
             {...swipeHandlers}
@@ -260,8 +304,9 @@ export function SlideshowWidget({
             >
               Close
             </button>
-            <div className="slideshow-overlay-stage" style={imageStyle}>
+            <div className="slideshow-overlay-stage" ref={overlayStageRef}>
               <SlideImage
+                key={index}
                 picture={current}
                 alt={`${label} ${index + 1}`}
                 fill={fill}
@@ -271,7 +316,10 @@ export function SlideshowWidget({
               <button
                 type="button"
                 aria-label="Previous slide"
-                onClick={() => go(-1)}
+                onClick={() => {
+                  setStageX(0);
+                  go(-1);
+                }}
               >
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img
@@ -279,7 +327,14 @@ export function SlideshowWidget({
                   alt=""
                 />
               </button>
-              <button type="button" aria-label="Next slide" onClick={() => go(1)}>
+              <button
+                type="button"
+                aria-label="Next slide"
+                onClick={() => {
+                  setStageX(0);
+                  go(1);
+                }}
+              >
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img
                   src="/ui/RasterizedImage-4762db58-0d86-41df-b95e-ac763488d89a.png"
