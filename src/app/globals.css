@@ -236,7 +236,7 @@ body {
   position: absolute;
   left: 0;
   right: 0;
-  bottom: 10px;
+  bottom: -6px;
   display: flex;
   justify-content: center;
   gap: 28px;
