@@ -86,6 +86,7 @@ export type MagWidget = {
   background?: string;
   theme_data?: {
     fill?: boolean;
+    arrows?: boolean;
   };
   viewport_phone_portrait?: PhoneViewport;
 };

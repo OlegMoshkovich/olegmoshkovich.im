@@ -202,6 +202,7 @@ function PageCanvas({
                 label="Project image"
                 fill={Boolean(widget.theme_data?.fill)}
                 background={widget.background}
+                showArrows={widget.theme_data?.arrows !== false}
               />
             ) : null}
           </div>

@@ -65,11 +65,13 @@ export function SlideshowWidget({
   label,
   fill = false,
   background,
+  showArrows = true,
 }: {
   pictures: Picture[];
   label: string;
   fill?: boolean;
   background?: string;
+  showArrows?: boolean;
 }) {
   const slides = useMemo(
     () => [...pictures].sort((a, b) => a.num - b.num),
@@ -227,33 +229,8 @@ export function SlideshowWidget({
   const current = slides[index];
   if (!current) return null;
 
-  const frame = (
-    <div
-      className="slideshow"
-      style={background ? { background } : undefined}
-      {...swipeHandlers}
-    >
-      <div className="slideshow-image" ref={frameStageRef}>
-        <SlideImage
-          key={index}
-          picture={current}
-          alt={`${label} ${index + 1}`}
-          fill={fill}
-        />
-      </div>
-      <button
-        type="button"
-        className="slideshow-fullscreen"
-        aria-label={fullscreen ? "Exit fullscreen" : "View fullscreen"}
-        onClick={() => setFullscreen((value) => !value)}
-      >
-        <svg width="17" height="17" viewBox="0 0 17 17" aria-hidden="true">
-          <path
-            fill="#0059ff"
-            d="M12.76 4.74 10.26 7.24a1 1 0 0 1-1.42-1.41l2.5-2.5-1.62-1.62A1 1 0 0 1 10.43 0h4.58A1 1 0 0 1 16.01 1v4.59a1 1 0 0 1-1.71.7L12.76 4.74ZM4.21 13.24 1.71 15.74A1 1 0 0 1 .29 14.33l2.5-2.5L1.17 10.2A1 1 0 0 1 1.88 8.5h4.58a1 1 0 0 1 1 1v4.59a1 1 0 0 1-1.7.7L4.21 13.24Z"
-          />
-        </svg>
-      </button>
+  const arrows =
+    showArrows && slides.length > 1 ? (
       <div className="slideshow-arrows">
         <button
           type="button"
@@ -284,6 +261,36 @@ export function SlideshowWidget({
           />
         </button>
       </div>
+    ) : null;
+
+  const frame = (
+    <div
+      className="slideshow"
+      style={background ? { background } : undefined}
+      {...swipeHandlers}
+    >
+      <div className="slideshow-image" ref={frameStageRef}>
+        <SlideImage
+          key={index}
+          picture={current}
+          alt={`${label} ${index + 1}`}
+          fill={fill}
+        />
+      </div>
+      <button
+        type="button"
+        className="slideshow-fullscreen"
+        aria-label={fullscreen ? "Exit fullscreen" : "View fullscreen"}
+        onClick={() => setFullscreen((value) => !value)}
+      >
+        <svg width="17" height="17" viewBox="0 0 17 17" aria-hidden="true">
+          <path
+            fill="#0059ff"
+            d="M12.76 4.74 10.26 7.24a1 1 0 0 1-1.42-1.41l2.5-2.5-1.62-1.62A1 1 0 0 1 10.43 0h4.58A1 1 0 0 1 16.01 1v4.59a1 1 0 0 1-1.71.7L12.76 4.74ZM4.21 13.24 1.71 15.74A1 1 0 0 1 .29 14.33l2.5-2.5L1.17 10.2A1 1 0 0 1 1.88 8.5h4.58a1 1 0 0 1 1 1v4.59a1 1 0 0 1-1.7.7L4.21 13.24Z"
+          />
+        </svg>
+      </button>
+      {arrows}
     </div>
   );
 
@@ -312,36 +319,38 @@ export function SlideshowWidget({
                 fill={fill}
               />
             </div>
-            <div className="slideshow-arrows overlay">
-              <button
-                type="button"
-                aria-label="Previous slide"
-                onClick={() => {
-                  setStageX(0);
-                  go(-1);
-                }}
-              >
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img
-                  src="/ui/RasterizedImage-d36f4866-3b9c-437e-ae42-37edfb2b558a.png"
-                  alt=""
-                />
-              </button>
-              <button
-                type="button"
-                aria-label="Next slide"
-                onClick={() => {
-                  setStageX(0);
-                  go(1);
-                }}
-              >
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img
-                  src="/ui/RasterizedImage-4762db58-0d86-41df-b95e-ac763488d89a.png"
-                  alt=""
-                />
-              </button>
-            </div>
+            {showArrows && slides.length > 1 ? (
+              <div className="slideshow-arrows overlay">
+                <button
+                  type="button"
+                  aria-label="Previous slide"
+                  onClick={() => {
+                    setStageX(0);
+                    go(-1);
+                  }}
+                >
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    src="/ui/RasterizedImage-d36f4866-3b9c-437e-ae42-37edfb2b558a.png"
+                    alt=""
+                  />
+                </button>
+                <button
+                  type="button"
+                  aria-label="Next slide"
+                  onClick={() => {
+                    setStageX(0);
+                    go(1);
+                  }}
+                >
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    src="/ui/RasterizedImage-4762db58-0d86-41df-b95e-ac763488d89a.png"
+                    alt=""
+                  />
+                </button>
+              </div>
+            ) : null}
           </div>,
           document.body,
         )
