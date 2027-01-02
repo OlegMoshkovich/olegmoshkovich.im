@@ -93,8 +93,8 @@ export type MagWidget = {
 
 export const DESKTOP_WIDTH = 1024;
 export const PHONE_WIDTH = 320;
-export const DESKTOP_PAGE_HEIGHTS = [3654, 1617] as const;
-export const PHONE_PAGE_HEIGHTS = [5662, 2354] as const;
+export const DESKTOP_PAGE_HEIGHTS = [3654, 1420] as const;
+export const PHONE_PAGE_HEIGHTS = [5662, 2030] as const;
 export const PHONE_BREAKPOINT = 768;
 
 export function pictureSrc(lambdaUrl: string) {
